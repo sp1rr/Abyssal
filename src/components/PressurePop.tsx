@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Heart, Plus, RotateCcw, Trash2, Trophy, Users } from 'lucide-react';
 import { TIER_META } from '../data/catalog';
+import { PRESSURE_POP_PROMPTS } from '../data/promptsPressurePop';
 import {
   BotDifficulty,
   PressurePlayer,
@@ -11,6 +12,31 @@ import {
 } from '../types/game';
 import { soundFX } from '../utils/audio';
 import { normalizeAnswerText, validateGuess } from '../utils/validator';
+
+const PRESSURE_SEEN_KEY = 'abyssal_pressure_seen_ids_v1';
+
+function loadSeenPressureIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PRESSURE_SEEN_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSeenPressureIds(ids: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PRESSURE_SEEN_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+type PressurePoolFilter = PromptCategory | 'ALL' | 'PARTY';
 
 interface PressurePopProps {
   allPrompts: PromptItem[];
@@ -45,7 +71,7 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
   const [soloName, setSoloName] = useState<string>('Captain');
   const [botCount, setBotCount] = useState<number>(2);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('twilight');
-  const [categoryFilter, setCategoryFilter] = useState<PromptCategory | 'ALL'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<PressurePoolFilter>('ALL');
 
   const [players, setPlayers] = useState<PressurePlayer[]>([]);
   const [activePlayerIdx, setActivePlayerIdx] = useState<number>(0);
@@ -57,22 +83,53 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
   const [isShaking, setIsShaking] = useState<boolean>(false);
   const [lastPass, setLastPass] = useState<PassEventNotice | null>(null);
   const [popVictimName, setPopVictimName] = useState<string>('');
-  const [promptHistoryIds, setPromptHistoryIds] = useState<string[]>([]);
+  const [promptHistoryIds, setPromptHistoryIds] = useState<string[]>(() => loadSeenPressureIds());
 
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const filteredPool = useMemo(() => {
-    const base =
-      categoryFilter === 'ALL'
-        ? allPrompts
-        : allPrompts.filter((p) => p.category === categoryFilter);
-    return base.length > 0 ? base : allPrompts;
-  }, [allPrompts, categoryFilter]);
+  const combinedPool = useMemo(() => {
+    const map = new Map<string, PromptItem>();
+    for (const p of PRESSURE_POP_PROMPTS) {
+      map.set(p.id, p);
+    }
+    for (const p of allPrompts) {
+      if (!map.has(p.id)) map.set(p.id, p);
+    }
+    return Array.from(map.values());
+  }, [allPrompts]);
 
-  const pickNextPrompt = (excludeIds: string[]): PromptItem => {
-    const fresh = filteredPool.filter((p) => !excludeIds.includes(p.id));
-    const source = fresh.length > 0 ? fresh : filteredPool;
-    return source[Math.floor(Math.random() * source.length)];
+  const filteredPool = useMemo(() => {
+    if (categoryFilter === 'PARTY') {
+      return PRESSURE_POP_PROMPTS;
+    }
+    if (categoryFilter === 'ALL') {
+      return combinedPool;
+    }
+    const base = combinedPool.filter((p) => p.category === categoryFilter);
+    return base.length > 0 ? base : combinedPool;
+  }, [combinedPool, categoryFilter]);
+
+  const pickNextPrompt = (excludeIds: string[]): { prompt: PromptItem; nextHistory: string[] } => {
+    const unseen = filteredPool.filter((p) => !excludeIds.includes(p.id));
+    let nextHistory = excludeIds;
+
+    let candidates = unseen;
+    if (candidates.length === 0) {
+      // Deck exhausted: keep only the 5 most recently seen IDs excluded so back-to-back repeats never happen
+      const recentFive = excludeIds.slice(-Math.min(5, Math.max(0, filteredPool.length - 1)));
+      nextHistory = recentFive;
+      const afterReset = filteredPool.filter((p) => !recentFive.includes(p.id));
+      candidates = afterReset.length > 0 ? afterReset : filteredPool;
+    }
+
+    // Prioritize unseen dedicated Pressure Pop party prompts before core Descent prompts when in ALL mode
+    const unseenParty = candidates.filter((p) => p.id.startsWith('pp-'));
+    const selectionPool = unseenParty.length > 0 ? unseenParty : candidates;
+
+    const chosen = selectionPool[Math.floor(Math.random() * selectionPool.length)];
+    const updatedHistory = [...nextHistory.filter((id) => id !== chosen.id), chosen.id];
+    saveSeenPressureIds(updatedHistory);
+    return { prompt: chosen, nextHistory: updatedHistory };
   };
 
   const startMatch = () => {
@@ -109,11 +166,11 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
             })),
           ];
 
-    const firstPrompt = pickNextPrompt([]);
+    const { prompt: firstPrompt, nextHistory } = pickNextPrompt(promptHistoryIds);
     setPlayers(initialPlayers);
     setActivePlayerIdx(0);
     setCurrentPrompt(firstPrompt);
-    setPromptHistoryIds([firstPrompt.id]);
+    setPromptHistoryIds(nextHistory);
     setUsedCanonicals([]);
     setFuseRemaining(randomFuseSeconds());
     setGuess('');
@@ -285,9 +342,9 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
   };
 
   const handleStartNextFuseRound = () => {
-    const nextPrompt = pickNextPrompt(promptHistoryIds);
+    const { prompt: nextPrompt, nextHistory } = pickNextPrompt(promptHistoryIds);
     setCurrentPrompt(nextPrompt);
-    setPromptHistoryIds((prev) => [...prev, nextPrompt.id]);
+    setPromptHistoryIds(nextHistory);
     setUsedCanonicals([]);
     setGuess('');
     setErrorMsg(null);
@@ -346,8 +403,9 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
 
   // SETUP SCREEN
   if (phase === 'SETUP') {
-    const categories: Array<PromptCategory | 'ALL'> = [
+    const categories: PressurePoolFilter[] = [
       'ALL',
+      'PARTY',
       'Geography',
       'Pop Culture',
       'Science & Nature',
@@ -355,6 +413,7 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
       'Sports & Games',
       'Words & Lexicon',
     ];
+    const unseenCount = filteredPool.filter((p) => !promptHistoryIds.includes(p.id)).length;
 
     return (
       <div className="mx-auto max-w-4xl px-4 sm:px-6 py-8">
@@ -513,7 +572,12 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
 
           {/* Category Filter */}
           <div>
-            <label className="text-xs font-medium text-slate-400 block mb-2">Prompt Pool</label>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <label className="text-xs font-medium text-slate-400">Prompt Pool</label>
+              <span className="text-[11px] font-mono text-cyan-300/90 tabular-nums">
+                {unseenCount}/{filteredPool.length} fresh prompts in deck
+              </span>
+            </div>
             <div className="flex flex-wrap gap-2">
               {categories.map((cat) => (
                 <button
@@ -526,7 +590,11 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
                       : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
                   }`}
                 >
-                  {cat === 'ALL' ? 'All Ocean Categories' : cat}
+                  {cat === 'ALL'
+                    ? `All Party & Ocean (${combinedPool.length})`
+                    : cat === 'PARTY'
+                      ? `Party Deck (${PRESSURE_POP_PROMPTS.length})`
+                      : cat}
                 </button>
               ))}
             </div>
@@ -534,7 +602,7 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
 
           <div className="pt-2 flex items-center justify-between gap-4">
             <div className="text-xs text-slate-400">
-              3 Hearts each · Minimum 8s fuse on pass · Hidden timer
+              3 Hearts each · Minimum 8s fuse on pass · Non-repeating shuffle deck
             </div>
             <button
               type="button"
