@@ -1,4 +1,10 @@
 import { CompanionDef, PackDefinition, PromptItem, RarityTier } from '../types/game';
+import { applyAnswerExpansions } from './answerExpansions';
+import { EXPANSIONS_GEO_POP } from './answerExpansionsGeoPop';
+import { EXPANSIONS_PRESSURE_POP } from './answerExpansionsPressurePop';
+import { EXPANSIONS_SCI_FOOD } from './answerExpansionsSciFood';
+import { EXPANSIONS_SPORTS_WORDS } from './answerExpansionsSportsWords';
+import { PRESSURE_POP_PROMPTS } from './promptsPressurePop';
 import { PROMPTS_GEO_POP } from './promptsGeoPop';
 import { PROMPTS_GEO_POP_EXTRA } from './promptsGeoPopExtra';
 import { PROMPTS_SCI_FOOD } from './promptsSciFood';
@@ -6,14 +12,26 @@ import { PROMPTS_SCI_FOOD_EXTRA } from './promptsSciFoodExtra';
 import { PROMPTS_SPORTS_WORDS } from './promptsSportsWords';
 import { PROMPTS_SPORTS_WORDS_EXTRA } from './promptsSportsWordsExtra';
 
-export const CORE_PROMPTS: PromptItem[] = [
-  ...PROMPTS_GEO_POP,
-  ...PROMPTS_GEO_POP_EXTRA,
-  ...PROMPTS_SCI_FOOD,
-  ...PROMPTS_SCI_FOOD_EXTRA,
-  ...PROMPTS_SPORTS_WORDS,
-  ...PROMPTS_SPORTS_WORDS_EXTRA,
-];
+export const CORE_PROMPTS: PromptItem[] = applyAnswerExpansions(
+  [
+    ...PROMPTS_GEO_POP,
+    ...PROMPTS_GEO_POP_EXTRA,
+    ...PROMPTS_SCI_FOOD,
+    ...PROMPTS_SCI_FOOD_EXTRA,
+    ...PROMPTS_SPORTS_WORDS,
+    ...PROMPTS_SPORTS_WORDS_EXTRA,
+  ],
+  {
+    ...EXPANSIONS_GEO_POP,
+    ...EXPANSIONS_SCI_FOOD,
+    ...EXPANSIONS_SPORTS_WORDS,
+  }
+);
+
+export const EXPANDED_PRESSURE_POP_PROMPTS: PromptItem[] = applyAnswerExpansions(
+  PRESSURE_POP_PROMPTS,
+  EXPANSIONS_PRESSURE_POP
+);
 
 export interface TierMeta {
   id: RarityTier;

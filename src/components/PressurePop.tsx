@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Heart, Plus, RotateCcw, Trash2, Trophy, Users } from 'lucide-react';
-import { TIER_META } from '../data/catalog';
-import { PRESSURE_POP_PROMPTS } from '../data/promptsPressurePop';
+import { EXPANDED_PRESSURE_POP_PROMPTS, TIER_META } from '../data/catalog';
 import {
   BotDifficulty,
   PressurePlayer,
@@ -89,7 +88,7 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
 
   const combinedPool = useMemo(() => {
     const map = new Map<string, PromptItem>();
-    for (const p of PRESSURE_POP_PROMPTS) {
+    for (const p of EXPANDED_PRESSURE_POP_PROMPTS) {
       map.set(p.id, p);
     }
     for (const p of allPrompts) {
@@ -100,7 +99,7 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
 
   const filteredPool = useMemo(() => {
     if (categoryFilter === 'PARTY') {
-      return PRESSURE_POP_PROMPTS;
+      return EXPANDED_PRESSURE_POP_PROMPTS;
     }
     if (categoryFilter === 'ALL') {
       return combinedPool;
@@ -593,7 +592,7 @@ export const PressurePop: React.FC<PressurePopProps> = ({ allPrompts, onBackHome
                   {cat === 'ALL'
                     ? `All Party & Ocean (${combinedPool.length})`
                     : cat === 'PARTY'
-                      ? `Party Deck (${PRESSURE_POP_PROMPTS.length})`
+                      ? `Party Deck (${EXPANDED_PRESSURE_POP_PROMPTS.length})`
                       : cat}
                 </button>
               ))}
